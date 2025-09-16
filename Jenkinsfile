@@ -1,61 +1,45 @@
 pipeline {
-  agent any
-  environment {
-    IMAGE = "<DOCKERHUB_USER>/simple-app"
-    DOCKER_CREDENTIALS_ID = "dockerhub-creds"
-  }
+    agent any
 
-  stages {
-    stage('Checkout') {
-      steps {
-        checkout scm
-      }
+    environment {
+        IMAGE_NAME = "simple-app"
     }
 
-    stage('Build & Test') {
-      steps {
-        sh '''
-          docker run --rm -v $(pwd):/app -w /app node:18-alpine \
-          sh -c "npm install && npm test"
-        '''
-      }
-    }
-
-    stage('Build Docker Image') {
-      steps {
-        sh "docker build -t ${IMAGE}:${BUILD_NUMBER} ."
-      }
-    }
-
-    stage('Push to Docker Hub') {
-      steps {
-        withCredentials([usernamePassword(credentialsId: env.DOCKER_CREDENTIALS_ID,
-                                          usernameVariable: 'DOCKER_USER',
-                                          passwordVariable: 'DOCKER_PASS')]) {
-          sh '''
-            echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin
-            docker push ${IMAGE}:${BUILD_NUMBER}
-          '''
+    stages {
+        stage('Test') {
+            steps {
+                echo "🧪 Running tests..."
+                sh 'node test.js'
+            }
         }
-      }
+
+        stage('Build Docker Image') {
+            steps {
+                script {
+                    echo "🐳 Building Docker image..."
+                    sh "docker build -t ${IMAGE_NAME}:latest ."
+                }
+            }
+        }
+
+        stage('Deploy on EC2') {
+            steps {
+                echo "🚀 Deploying locally on EC2..."
+                sh '''
+                docker stop simple-app || true
+                docker rm simple-app || true
+                docker run -d --name simple-app -p 3000:3000 ${IMAGE_NAME}:latest
+                '''
+            }
+        }
     }
 
-    stage('Deploy on EC2') {
-      steps {
-        sh '''
-          docker rm -f simple-app || true
-          docker run -d -p 3000:3000 --name simple-app ${IMAGE}:${BUILD_NUMBER}
-        '''
-      }
+    post {
+        success {
+            echo "✅ Build and Deployment successful!"
+        }
+        failure {
+            echo "❌ Build failed!"
+        }
     }
-  }
-
-  post {
-    success {
-      echo "✅ Build and deployment successful!"
-    }
-    failure {
-      echo "❌ Build failed!"
-    }
-  }
 }
